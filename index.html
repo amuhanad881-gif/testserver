@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Simple Chat</title>
+    <script src="https://cdn.socket.io/4.5.4/socket.io.min.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: Arial, sans-serif;
+            background: #2c2f33;
+            color: #fff;
+            display: flex;
+            height: 100vh;
+        }
+        
+        /* Servers Sidebar */
+        #servers {
+            width: 70px;
+            background: #23272a;
+            padding: 10px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+        .server {
+            width: 50px;
+            height: 50px;
+            background: #7289da;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            font-size: 20px;
+            transition: 0.2s;
+        }
+        .server:hover { border-radius: 15px; }
+        .server.active { border-radius: 15px; background: #5865f2; }
+        
+        /* Channels */
+        #channels {
+            width: 200px;
+            background: #2f3136;
+            padding: 10px;
+        }
+        .channel {
+            padding: 8px;
+            margin: 5px 0;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+        .channel:hover { background: #393c43; }
+        .channel.active { background: #5865f2; }
+        
+        /* Chat Area */
+        #chat-area {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+        }
+        #chat-header {
+            height: 50px;
+            background: #2f3136;
+            padding: 0 20px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            border-bottom: 1px solid #202225;
+        }
+        #messages {
+            flex: 1;
+            padding: 20px;
+            overflow-y: auto;
+        }
+        .message {
+            margin-bottom: 15px;
+        }
+        .msg-user {
+            font-weight: bold;
+            color: #7289da;
+        }
+        .msg-text {
+            margin-top: 5px;
+        }
+        
+        /* Input */
+        #input-area {
+            padding: 20px;
+            background: #2f3136;
+        }
+        #msg-input {
+            width: 100%;
+            padding: 10px;
+            background: #40444b;
+            border: none;
+            border-radius: 5px;
+            color: #fff;
+            font-size: 15px;
+        }
+        #msg-input:focus { outline: none; }
+        
+        /* Voice Controls */
+        #voice-controls {
+            display: flex;
+            gap: 10px;
+        }
+        button {
+            padding: 8px 16px;
+            background: #3ba55d;
+            color: #fff;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+        }
+        button:hover { background: #2d7d46; }
+        button.danger { background: #ed4245; }
+        button.danger:hover { background: #c03537; }
+        
+        /* Login */
+        #login {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0,0,0,0.9);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 1000;
+        }
+        #login-box {
+            background: #36393f;
+            padding: 40px;
+            border-radius: 10px;
+            text-align: center;
+        }
+        #login input {
+            width: 250px;
+            padding: 10px;
+            margin: 10px 0;
+            background: #202225;
+            border: none;
+            color: #fff;
+            border-radius: 5px;
+        }
+        #login button {
+            width: 250px;
+            margin-top: 10px;
+        }
+        
+        /* Screen Share */
+        #screen-viewer {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0,0,0,0.95);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            z-index: 999;
+        }
+        #screen-viewer video {
+            max-width: 90%;
+            max-height: 90%;
+            border-radius: 10px;
+        }
+        #close-screen {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+        }
+        
+        /* DM Panel */
+        #dm-panel {
+            display: none;
+        }
+        #dm-panel.active {
+            display: block;
+        }
+    </style>
+</head>
+<body>
+    <!-- Login -->
+    <div id="login">
+        <div id="login-box">
+            <h2>Enter Your Name</h2>
+            <input type="text" id="username-input" placeholder="Username">
+            <button onclick="login()">Join</button>
+        </div>
+    </div>
+
+    <!-- Servers -->
+    <div id="servers">
+        <div class="server active" onclick="switchServer('server1')">🎮</div>
+        <div class="server" onclick="switchServer('server2')">📚</div>
+        <div class="server" onclick="showDM()">💬</div>
+    </div>
+
+    <!-- Channels -->
+    <div id="channels">
+        <h3 id="server-name">Gaming</h3>
+        <div id="channels-list"></div>
+        <div id="dm-panel">
+            <div class="channel" onclick="openDM('user1')">User 1</div>
+            <div class="channel" onclick="openDM('user2')">User 2</div>
+        </div>
+    </div>
+
+    <!-- Chat -->
+    <div id="chat-area">
+        <div id="chat-header">
+            <span id="channel-title"># general</span>
+            <div id="voice-controls"></div>
+        </div>
+        <div id="messages"></div>
+        <div id="input-area">
+            <input type="text" id="msg-input" placeholder="Message..." onkeypress="handleEnter(event)">
+        </div>
+    </div>
+
+    <!-- Screen Share Viewer -->
+    <div id="screen-viewer">
+        <button id="close-screen" onclick="closeScreen()">✕ Close</button>
+        <video id="screen-video" autoplay></video>
+    </div>
+
+    <script>
+        // Global State
+        const SERVER_URL = window.location.origin;
+        let socket;
+        let username = '';
+        let currentServer = 'server1';
+        let currentChannel = 'general';
+        let currentRoom = 'server1_general';
+        let isDM = false;
+        
+        // Voice/Video
+        let localStream = null;
+        let screenStream = null;
+        let peerConnections = {};
+        const rtcConfig = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
+        
+        // Servers Data
+        const servers = {
+            'server1': { name: 'Gaming', channels: ['general', 'random', 'voice'] },
+            'server2': { name: 'Study', channels: ['homework', 'notes', 'voice'] }
+        };
+
+        // === LOGIN ===
+        function login() {
+            const input = document.getElementById('username-input');
+            username = input.value.trim();
+            if (!username) return alert('Please enter a name');
+            
+            document.getElementById('login').style.display = 'none';
+            initSocket();
+            loadChannels();
+        }
+
+        // === SOCKET ===
+        function initSocket() {
+            socket = io(SERVER_URL);
+            
+            socket.on('connect', () => {
+                console.log('Connected');
+                joinRoom();
+            });
+            
+            socket.on('new_message', (msg) => {
+                addMessage(msg.username, msg.text);
+            });
+            
+            socket.on('user_joined', (data) => {
+                addMessage('System', `${data.username} joined`);
+            });
+            
+            socket.on('voice_signal', handleVoiceSignal);
+        }
+
+        function joinRoom() {
+            socket.emit('join_room', { room: currentRoom, username: username });
+        }
+
+        // === SERVERS & CHANNELS ===
+        function switchServer(serverId) {
+            currentServer = serverId;
+            isDM = false;
+            
+            document.querySelectorAll('.server').forEach(s => s.classList.remove('active'));
+            event.target.classList.add('active');
+            
+            document.getElementById('server-name').textContent = servers[serverId].name;
+            document.getElementById('dm-panel').classList.remove('active');
+            
+            loadChannels();
+        }
+
+        function loadChannels() {
+            const list = document.getElementById('channels-list');
+            list.innerHTML = '';
+            
+            servers[currentServer].channels.forEach(ch => {
+                const div = document.createElement('div');
+                div.className = 'channel';
+                div.textContent = ch;
+                div.onclick = () => switchChannel(ch);
+                list.appendChild(div);
+            });
+            
+            switchChannel(servers[currentServer].channels[0]);
+        }
+
+        function switchChannel(channel) {
+            currentChannel = channel;
+            currentRoom = `${currentServer}_${channel}`;
+            
+            document.getElementById('channel-title').textContent = '# ' + channel;
+            document.getElementById('messages').innerHTML = '';
+            
+            document.querySelectorAll('#channels-list .channel').forEach(c => c.classList.remove('active'));
+            event.target.classList.add('active');
+            
+            // Show voice controls for voice channels
+            const voiceControls = document.getElementById('voice-controls');
+            if (channel === 'voice') {
+                voiceControls.innerHTML = `
+                    <button onclick="joinVoice()">Join Voice</button>
+                    <button onclick="shareScreen()">Share Screen</button>
+                `;
+            } else {
+                voiceControls.innerHTML = '';
+            }
+            
+            joinRoom();
+        }
+
+        // === DM ===
+        function showDM() {
+            isDM = true;
+            currentServer = 'dm';
+            
+            document.getElementById('server-name').textContent = 'Direct Messages';
+            document.getElementById('channels-list').innerHTML = '';
+            document.getElementById('dm-panel').classList.add('active');
+            
+            document.querySelectorAll('.server').forEach(s => s.classList.remove('active'));
+            event.target.classList.add('active');
+        }
+
+        function openDM(userId) {
+            currentRoom = `dm_${userId}`;
+            document.getElementById('channel-title').textContent = '@ ' + userId;
+            document.getElementById('messages').innerHTML = '';
+            
+            document.querySelectorAll('#dm-panel .channel').forEach(c => c.classList.remove('active'));
+            event.target.classList.add('active');
+            
+            joinRoom();
+        }
+
+        // === CHAT ===
+        function handleEnter(e) {
+            if (e.key === 'Enter') sendMessage();
+        }
+
+        function sendMessage() {
+            const input = document.getElementById('msg-input');
+            const text = input.value.trim();
+            if (!text) return;
+            
+            const msg = {
+                room: currentRoom,
+                username: username,
+                text: text
+            };
+            
+            socket.emit('send_message', msg);
+            input.value = '';
+        }
+
+        function addMessage(user, text) {
+            const container = document.getElementById('messages');
+            const div = document.createElement('div');
+            div.className = 'message';
+            div.innerHTML = `
+                <div class="msg-user">${user}</div>
+                <div class="msg-text">${escapeHtml(text)}</div>
+            `;
+            container.appendChild(div);
+            container.scrollTop = container.scrollHeight;
+        }
+
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        // === VOICE CHAT ===
+        async function joinVoice() {
+            try {
+                localStream = await navigator.mediaDevices.getUserMedia({
+                    audio: { echoCancellation: true, noiseSuppression: true }
+                });
+                
+                document.getElementById('voice-controls').innerHTML = `
+                    <button class="danger" onclick="leaveVoice()">Leave Voice</button>
+                    <button onclick="shareScreen()">Share Screen</button>
+                `;
+                
+                // Notify others
+                socket.emit('voice_signal', {
+                    type: 'join',
+                    room: currentRoom,
+                    from: username
+                });
+                
+                alert('✅ Voice connected! You can now talk.');
+            } catch(e) {
+                alert('❌ Microphone access denied');
+            }
+        }
+
+        function leaveVoice() {
+            if (localStream) {
+                localStream.getTracks().forEach(t => t.stop());
+                localStream = null;
+            }
+            
+            Object.values(peerConnections).forEach(pc => pc.close());
+            peerConnections = {};
+            
+            document.getElementById('voice-controls').innerHTML = `
+                <button onclick="joinVoice()">Join Voice</button>
+                <button onclick="shareScreen()">Share Screen</button>
+            `;
+            
+            socket.emit('voice_signal', {
+                type: 'leave',
+                room: currentRoom,
+                from: username
+            });
+        }
+
+        // Simple P2P setup (simplified for demo)
+        async function handleVoiceSignal(data) {
+            if (data.type === 'join' && localStream) {
+                // Create peer connection
+                const pc = new RTCPeerConnection(rtcConfig);
+                peerConnections[data.from] = pc;
+                
+                // Add local tracks
+                localStream.getTracks().forEach(track => {
+                    pc.addTrack(track, localStream);
+                });
+                
+                // Handle incoming tracks
+                pc.ontrack = (event) => {
+                    const audio = document.createElement('audio');
+                    audio.srcObject = event.streams[0];
+                    audio.autoplay = true;
+                    audio.id = 'audio_' + data.from;
+                    document.body.appendChild(audio);
+                };
+                
+                // Create offer
+                const offer = await pc.createOffer();
+                await pc.setLocalDescription(offer);
+                
+                socket.emit('voice_signal', {
+                    type: 'offer',
+                    target: data.from,
+                    from: username,
+                    offer: offer
+                });
+            }
+            
+            if (data.type === 'offer') {
+                const pc = new RTCPeerConnection(rtcConfig);
+                peerConnections[data.from] = pc;
+                
+                if (localStream) {
+                    localStream.getTracks().forEach(track => {
+                        pc.addTrack(track, localStream);
+                    });
+                }
+                
+                pc.ontrack = (event) => {
+                    const audio = document.createElement('audio');
+                    audio.srcObject = event.streams[0];
+                    audio.autoplay = true;
+                    audio.id = 'audio_' + data.from;
+                    document.body.appendChild(audio);
+                };
+                
+                await pc.setRemoteDescription(new RTCSessionDescription(data.offer));
+                const answer = await pc.createAnswer();
+                await pc.setLocalDescription(answer);
+                
+                socket.emit('voice_signal', {
+                    type: 'answer',
+                    target: data.from,
+                    from: username,
+                    answer: answer
+                });
+            }
+            
+            if (data.type === 'answer') {
+                const pc = peerConnections[data.from];
+                if (pc) {
+                    await pc.setRemoteDescription(new RTCSessionDescription(data.answer));
+                }
+            }
+            
+            if (data.type === 'leave') {
+                if (peerConnections[data.from]) {
+                    peerConnections[data.from].close();
+                    delete peerConnections[data.from];
+                }
+                const audio = document.getElementById('audio_' + data.from);
+                if (audio) audio.remove();
+            }
+        }
+
+        // === SCREEN SHARE ===
+        async function shareScreen() {
+            try {
+                screenStream = await navigator.mediaDevices.getDisplayMedia({ video: true });
+                
+                document.getElementById('screen-video').srcObject = screenStream;
+                document.getElementById('screen-viewer').style.display = 'flex';
+                
+                screenStream.getVideoTracks()[0].onended = () => {
+                    closeScreen();
+                };
+                
+            } catch(e) {
+                alert('❌ Screen share denied');
+            }
+        }
+
+        function closeScreen() {
+            if (screenStream) {
+                screenStream.getTracks().forEach(t => t.stop());
+                screenStream = null;
+            }
+            document.getElementById('screen-viewer').style.display = 'none';
+        }
+    </script>
+</body>
+</html>
